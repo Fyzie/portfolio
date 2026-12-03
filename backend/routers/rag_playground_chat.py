@@ -2,9 +2,14 @@ import os
 from pydantic import BaseModel
 from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException
-from routers.database import qdrant_aclient, qdrant_client, FALLBACK_MODELS
+from routers.database import (
+    FALLBACK_MODELS,
+    create_gemini_llm,
+    is_retryable_llm_error,
+    qdrant_aclient,
+    qdrant_client,
+)
 
-from llama_index.llms.google_genai import GoogleGenAI
 from llama_index.core import VectorStoreIndex, Settings
 from qdrant_client import QdrantClient, AsyncQdrantClient
 from llama_index.vector_stores.qdrant import QdrantVectorStore
@@ -36,8 +41,9 @@ async def playground_chat_with_fallback(chat_request_message):
 
     for model_name in FALLBACK_MODELS:
         try:
-            Settings.llm = GoogleGenAI(model=model_name, api_key=PLAYGROUND_KEY)
+            llm = create_gemini_llm(model_name, PLAYGROUND_KEY)
             temp_playground_engine = playground_index.as_chat_engine(
+                llm=llm,
                 chat_mode="condense_plus_context",
                 system_prompt=playground_prompt,
                 verbose=True
@@ -60,11 +66,9 @@ async def playground_chat_with_fallback(chat_request_message):
                 "source_nodes_details": detailed_sources
             }
         except Exception as e:
-            err_str = str(e)
-            if any(code in err_str for code in ["429", "ResourceExhausted", "Quota exceeded", "503", "UNAVAILABLE", "ServerError"]):
+            if is_retryable_llm_error(e):
                 continue
-            else:
-                raise e
+            raise e
     raise HTTPException(status_code=429, detail="Playground Gemini model quotas exhausted.")
 
 @router.post("/api/playground-chat")

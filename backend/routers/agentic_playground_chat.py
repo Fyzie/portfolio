@@ -5,9 +5,14 @@ from pydantic import BaseModel
 from dotenv import load_dotenv
 from fastmcp import Client as MCPClient
 from fastapi import APIRouter, HTTPException
-from routers.database import qdrant_aclient, qdrant_client, FALLBACK_MODELS
+from routers.database import (
+    FALLBACK_MODELS,
+    create_gemini_llm,
+    is_retryable_llm_error,
+    qdrant_aclient,
+    qdrant_client,
+)
 
-from llama_index.llms.google_genai import GoogleGenAI
 from llama_index.core import VectorStoreIndex, Settings
 from llama_index.core.llms import ChatMessage, MessageRole
 from qdrant_client import QdrantClient, AsyncQdrantClient
@@ -47,8 +52,9 @@ async def agentic_chat_with_fallback(chat_request_message):
 
     for model_name in FALLBACK_MODELS:
         try:
-            Settings.llm = GoogleGenAI(model=model_name, api_key=AGENT_KEY)
+            llm = create_gemini_llm(model_name, AGENT_KEY)
             temp_agentic_engine = agentic_index.as_chat_engine(
+                llm=llm,
                 chat_mode="condense_plus_context",
                 system_prompt=agentic_prompt,
                 verbose=True
@@ -71,11 +77,9 @@ async def agentic_chat_with_fallback(chat_request_message):
                 "source_nodes_details": detailed_sources
             }
         except Exception as e:
-            err_str = str(e)
-            if any(code in err_str for code in ["429", "ResourceExhausted", "Quota exceeded", "503", "UNAVAILABLE", "ServerError"]):
+            if is_retryable_llm_error(e):
                 continue
-            else:
-                raise e
+            raise e
     raise HTTPException(status_code=429, detail="Agent Gemini model quotas exhausted.")
 
 @router.post("/api/agentic-dispatch")
@@ -114,12 +118,12 @@ async def agentic_dispatch_endpoint(request: AgenticDispatchRequest):
             router_response_text = ""
             for model_name in FALLBACK_MODELS:
                 try:
-                    Settings.llm = GoogleGenAI(model=model_name, api_key=AGENT_KEY)
-                    router_res = await Settings.llm.achat([ChatMessage(role=MessageRole.USER, content=router_prompt)])
+                    llm = create_gemini_llm(model_name, AGENT_KEY)
+                    router_res = await llm.achat([ChatMessage(role=MessageRole.USER, content=router_prompt)])
                     router_response_text = router_res.message.content.strip() if hasattr(router_res, "message") else str(router_res).strip()
                     break
                 except Exception as e:
-                    if any(code in str(e) for code in ["429", "ResourceExhausted", "Quota exceeded", "503"]):
+                    if is_retryable_llm_error(e):
                         continue
                     raise e
 
@@ -151,13 +155,13 @@ async def agentic_dispatch_endpoint(request: AgenticDispatchRequest):
         used_model = rag_result["model_used"]
         for model_name in FALLBACK_MODELS:
             try:
-                Settings.llm = GoogleGenAI(model=model_name, api_key=AGENT_KEY)
-                agent_res = await Settings.llm.achat([ChatMessage(role=MessageRole.USER, content=agent_prompt)])
+                llm = create_gemini_llm(model_name, AGENT_KEY)
+                agent_res = await llm.achat([ChatMessage(role=MessageRole.USER, content=agent_prompt)])
                 agent_response_text = clean_agent_response(agent_res)
                 used_model = model_name
                 break
             except Exception as e:
-                if any(code in str(e) for code in ["429", "ResourceExhausted", "Quota exceeded", "503"]):
+                if is_retryable_llm_error(e):
                     continue
                 raise e
                     

@@ -5,9 +5,14 @@ from typing import Dict, Any
 from pydantic import BaseModel
 from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException
-from routers.database import qdrant_aclient, qdrant_client, FALLBACK_MODELS
+from routers.database import (
+    FALLBACK_MODELS,
+    create_gemini_llm,
+    is_retryable_llm_error,
+    qdrant_aclient,
+    qdrant_client,
+)
 
-from llama_index.llms.google_genai import GoogleGenAI
 from llama_index.core import VectorStoreIndex, Settings
 from qdrant_client import QdrantClient, AsyncQdrantClient
 from llama_index.core.llms import ChatMessage, MessageRole
@@ -50,8 +55,9 @@ async def chat_with_fallback(chat_request_message):
     for model_name in FALLBACK_MODELS:
         try:
             print(f"Portfolio Chat Response on {model_name}")
-            Settings.llm = GoogleGenAI(model=model_name, api_key=PORTFOLIO_KEY)
+            llm = create_gemini_llm(model_name, PORTFOLIO_KEY)
             temp_chat_engine = index.as_chat_engine(
+                llm=llm,
                 chat_mode="condense_plus_context",
                 system_prompt=custom_prompt,
                 verbose=True
@@ -63,11 +69,9 @@ async def chat_with_fallback(chat_request_message):
                 "source_nodes": getattr(response, "source_nodes", [])
             }
         except Exception as e:
-            err_str = str(e)
-            if any(code in err_str for code in ["429", "ResourceExhausted", "Quota exceeded", "503", "UNAVAILABLE", "ServerError"]):
+            if is_retryable_llm_error(e):
                 continue
-            else:
-                raise e
+            raise e
     raise HTTPException(status_code=429, detail="Portfolio Gemini model quotas exhausted.")
 
 async def is_portfolio_related(question: str) -> bool:
@@ -85,14 +89,13 @@ async def is_portfolio_related(question: str) -> bool:
     
     for model_name in FALLBACK_MODELS:
         try:
-            eval_llm = GoogleGenAI(model=model_name, api_key=PORTFOLIO_KEY)
+            eval_llm = create_gemini_llm(model_name, PORTFOLIO_KEY)
             response = await eval_llm.achat(messages)
             print(f"Portfolio Evaluation Response on {model_name}: {response}")
             return "YES" in str(response).upper()
         except Exception as e:
-            err_str = str(e)
-            if "429" in err_str or "ResourceExhausted" in err_str or "Quota exceeded" in err_str:
-                print(f"is_portfolio_related {model_name}: Resource exhausted or quota exceeded!")
+            if is_retryable_llm_error(e):
+                print(f"is_portfolio_related {model_name}: Resource exhausted or unavailable!")
                 continue
             else:
                 print(f"is_portfolio_related error on {model_name}: {e}")
