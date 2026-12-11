@@ -1,7 +1,7 @@
 import os
 import re
 import json
-from routers.database import supabase
+from routers.database import supabase, FALLBACK_MODELS, create_gemini_llm
 from pydantic import BaseModel
 from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException
@@ -9,7 +9,6 @@ from qdrant_client import QdrantClient, AsyncQdrantClient
 from supabase import create_client, Client as SupabaseClient
 
 from llama_index.core import VectorStoreIndex
-from llama_index.llms.google_genai import GoogleGenAI
 from llama_index.core.llms import ChatMessage, MessageRole
 from llama_index.vector_stores.qdrant import QdrantVectorStore
 
@@ -20,8 +19,6 @@ client = QdrantClient(url=os.getenv("QDRANT_URL"), api_key=os.getenv("QDRANT_API
 aclient = AsyncQdrantClient(url=os.getenv("QDRANT_URL"), api_key=os.getenv("QDRANT_API_KEY"))
 vector_store_agentic = QdrantVectorStore(client=client, aclient=aclient, collection_name="agentic_knowledge")
 agentic_index = VectorStoreIndex.from_vector_store(vector_store=vector_store_agentic)
-
-FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash"]
 
 class InventoryUpdateRequest(BaseModel):
     item_id: int
@@ -87,12 +84,12 @@ async def add_smart_inventory_item(request: SmartInventoryAddRequest):
     
     for model_name in FALLBACK_MODELS:
         try:
-            Settings_llm = GoogleGenAI(model=model_name, api_key=os.getenv("AGENT_GEMINI_KEY") or os.getenv("GOOGLE_API_KEY"))
-            query_engine = agentic_index.as_query_engine()
+            llm = create_gemini_llm(model_name, os.getenv("AGENT_GEMINI_KEY") or os.getenv("GOOGLE_API_KEY"))
+            query_engine = agentic_index.as_query_engine(llm=llm)
             rag_res = query_engine.query(f"Find spare part type, storage location/shelf, and department for '{item_name}'.")
             
             meta_prompt = f"Based on context: '{str(rag_res)}' and item name '{item_name}', return JSON with keys: 'spare_part_type', 'item_place', 'department'. Output ONLY valid JSON."
-            meta_res = await Settings_llm.achat([ChatMessage(role=MessageRole.USER, content=meta_prompt)])
+            meta_res = await llm.achat([ChatMessage(role=MessageRole.USER, content=meta_prompt)])
             
             json_match = re.search(r'\{.*?\}', str(meta_res), re.DOTALL)
             if json_match:

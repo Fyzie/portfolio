@@ -18,14 +18,10 @@ qdrant_client = QdrantClient(url=os.getenv("QDRANT_URL"), api_key=os.getenv("QDR
 qdrant_aclient = AsyncQdrantClient(url=os.getenv("QDRANT_URL"), api_key=os.getenv("QDRANT_API_KEY"))
 
 FALLBACK_MODELS = [
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
-    "gemini-3.6-flash",
-    "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
-    "gemini-3.7-flash",
     "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.7-flash",
 ]
 
 RETRYABLE_ERROR_MARKERS = (
@@ -35,6 +31,8 @@ RETRYABLE_ERROR_MARKERS = (
     "503",
     "UNAVAILABLE",
     "ServerError",
+    "404",
+    "NOT_FOUND",
 )
 
 
