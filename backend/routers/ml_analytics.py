@@ -19,9 +19,22 @@ router = APIRouter(tags=["ML & Analytics"])
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-model = joblib.load(os.path.join(BASE_DIR, "manufacturing_model.pkl")) if os.path.exists(os.path.join(BASE_DIR, "manufacturing_model.pkl")) else None
-fault_classifier = joblib.load(os.path.join(BASE_DIR, "industrial_fault_model.pkl")) if os.path.exists(os.path.join(BASE_DIR, "industrial_fault_model.pkl")) else None
-garment_regressor = joblib.load(os.path.join(BASE_DIR, "garments_regression_model.pkl")) if os.path.exists(os.path.join(BASE_DIR, "garments_regression_model.pkl")) else None
+
+def load_model_safe(filename: str):
+    """Load a pickled scikit-learn model without crashing app startup on version mismatch."""
+    path = os.path.join(BASE_DIR, filename)
+    if not os.path.exists(path):
+        return None
+    try:
+        return joblib.load(path)
+    except Exception as e:
+        print(f"Warning: failed to load {filename}: {e}")
+        return None
+
+
+model = load_model_safe("manufacturing_model.pkl")
+fault_classifier = load_model_safe("industrial_fault_model.pkl")
+garment_regressor = load_model_safe("garments_regression_model.pkl")
 
 class ForecastRequest(BaseModel):
     temp: float

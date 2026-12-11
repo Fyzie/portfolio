@@ -12,7 +12,7 @@ llama-index-embeddings-google-genai==0.5.0
 google-genai==1.75.0
 resend
 supabase
-scikit-learn
+scikit-learn==1.9.1
 joblib
 gradio
 opencv-python-headless
