@@ -66,6 +66,16 @@ interface ProjectItem {
 
 const projectsData: ProjectItem[] = [
   {
+    id: "misalignment-inspection",
+    title: "Automated Misalignment Inspection",
+    dates: "2026",
+    category: "Machine Vision",
+    projectType: "Professional",
+    description: "A retrofit-ready modular vision system that verifies the alignment of robot-loaded disk plates within mold cavities in under a second.",
+    images: ["/misalignment_image.png"],
+    tags: ["Part Segmentation", "Misalignment Detection"],
+  },
+  {
     id: "powercable-inspection",
     title: "Automated Power Cable Inspection",
     dates: "2026",
